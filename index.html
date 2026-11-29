@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ATSAlign — Resume & Job Description Keyword Matcher</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <style>
+    body { background-color: #0b0f19; color: #e2e8f0; font-family: 'Inter', system-ui, sans-serif; }
+    .mono { font-family: 'Fira Code', 'Consolas', monospace; }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #111827; }
+    ::-webkit-scrollbar-thumb { background: #374151; border-radius: 4px; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Header -->
+  <header class="border-b border-slate-800 bg-slate-900/90 backdrop-blur sticky top-0 z-10">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-violet-500/20 to-fuchsia-500/20 border border-violet-500/40 flex items-center justify-center">
+          <svg class="w-6 h-6 text-violet-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 11l3 3L22 4" />
+            <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-base font-semibold text-white tracking-tight">ATSAlign Keyword Matcher</h1>
+          <p class="text-xs text-slate-400">Rule-Based Resume vs. Job Description Gap Analyzer & Skill Scorer</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 text-xs">
+        <button onclick="loadSamplePair()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer">
+          Load Sample JD & Resume
+        </button>
+        <button onclick="clearFields()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-950 text-rose-400 border border-slate-700 cursor-pointer">
+          Clear
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 py-6 flex flex-col gap-6">
+
+    <!-- Dual Input Grid -->
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <!-- Left: Target Job Description -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col gap-2">
+        <div class="flex items-center justify-between">
+          <label class="text-xs font-semibold uppercase tracking-wider text-violet-400">1. Target Job Description (JD)</label>
+          <span id="jdWordCount" class="text-[11px] text-slate-500">0 words</span>
+        </div>
+        <textarea id="jdInput" rows="10" oninput="updateCounts()" placeholder="Paste the full job description, required skills, and tools list here..."
+          class="w-full bg-slate-950 border border-slate-800 rounded-lg p-3 text-xs text-slate-200 focus:outline-none focus:border-violet-500 resize-y"></textarea>
+      </div>
+
+      <!-- Right: Resume Text -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col gap-2">
+        <div class="flex items-center justify-between">
+          <label class="text-xs font-semibold uppercase tracking-wider text-emerald-400">2. Your Resume / Profile Text</label>
+          <div class="flex items-center gap-2">
+            <label class="text-[11px] px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 cursor-pointer">
+              Import .TXT/.MD
+              <input type="file" accept=".txt,.md" class="hidden" onchange="importResumeFile(event)" />
+            </label>
+            <span id="resWordCount" class="text-[11px] text-slate-500">0 words</span>
+          </div>
+        </div>
+        <textarea id="resInput" rows="10" oninput="updateCounts()" placeholder="Paste your resume summary, skills, projects, and experience text here..."
+          class="w-full bg-slate-950 border border-slate-800 rounded-lg p-3 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 resize-y"></textarea>
+      </div>
+    </section>
+
+    <!-- Action Bar -->
+    <div class="flex flex-wrap items-center justify-between gap-4 bg-slate-900 border border-slate-800 rounded-xl p-4">
+      <div class="flex items-center gap-4 text-xs text-slate-300">
+        <label class="flex items-center gap-2 cursor-pointer">
+          <input type="checkbox" id="optTechBoost" checked class="accent-violet-500 rounded" />
+          Prioritize Technical & Tool Keywords (2x Weight)
+        </label>
+      </div>
+      <div class="flex items-center gap-3">
+        <button onclick="exportGapReport()" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700 cursor-pointer">
+          Export Gap Report (.XLSX)
+        </button>
+        <button onclick="analyzeMatch()" class="px-6 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-sm font-medium cursor-pointer">
+          Run ATS Keyword Scan
+        </button>
+      </div>
+    </div>
+
+    <!-- Results Section -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <!-- Score Card -->
+      <div class="lg:col-span-4 bg-slate-900 border border-slate-800 rounded-xl p-5 flex flex-col justify-between gap-4">
+        <div>
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">ATS Alignment Score</span>
+          <div class="flex items-baseline gap-2 mt-2">
+            <span id="scoreDisplay" class="text-4xl font-bold text-white">--%</span>
+            <span id="scoreVerdict" class="text-xs text-slate-400">Awaiting scan</span>
+          </div>
+          <div class="w-full h-2.5 bg-slate-950 rounded-full overflow-hidden mt-3 border border-slate-800">
+            <div id="scoreBar" class="h-full bg-violet-500 transition-all duration-300" style="width: 0%"></div>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3 pt-3 border-t border-slate-800 text-xs">
+          <div class="bg-slate-950 p-3 rounded-lg border border-slate-800">
+            <span class="text-slate-400 block">Matched Terms</span>
+            <span id="matchedCount" class="text-lg font-bold text-emerald-400">0</span>
+          </div>
+          <div class="bg-slate-950 p-3 rounded-lg border border-slate-800">
+            <span class="text-slate-400 block">Missing Terms</span>
+            <span id="missingCount" class="text-lg font-bold text-rose-400">0</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Missing & Matched Keyword Pills -->
+      <div class="lg:col-span-8 bg-slate-900 border border-slate-800 rounded-xl p-5 flex flex-col gap-4">
+        <div>
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-rose-400 mb-2">Missing High-Priority Keywords (Add to Resume)</h2>
+          <div id="missingPills" class="flex flex-wrap gap-2 min-h-[44px] p-3 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-500">
+            Run a scan to identify missing skills and keywords.
+          </div>
+        </div>
+        <div>
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-emerald-400 mb-2">Matched Keywords Found in Resume</h2>
+          <div id="matchedPills" class="flex flex-wrap gap-2 min-h-[44px] p-3 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-500">
+            Matched keywords will appear here.
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="border-t border-slate-800 py-3 px-4 text-center text-xs text-slate-500">
+    ATSAlign • Client-Side Resume & Job-Description Keyword Analysis Tool
+  </footer>
+
+  <script>
+    let lastReport = [];
+
+    (function setFavicon() {
+      const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#7c3aed"/><path d="M9 16l5 5 9-10" stroke="#ffffff" stroke-width="3.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      const link = document.createElement("link");
+      link.rel = "icon";
+      link.type = "image/svg+xml";
+      link.href = "data:image/svg+xml;base64," + btoa(svg);
+      document.head.appendChild(link);
+    })();
+
+    const STOP_WORDS = new Set([
+      "the","and","for","with","that","this","from","your","will","have","are","not","but","all","any","can","had","her","was","one","our","out","day","get","has","him","his","how","man","new","now","old","see","two","way","who","boy","did","its","let","put","say","she","too","use","into","over","such","than","then","them","these","they","very","what","when","where","which","while","about","after","being","below","between","both","during","each","further","here","more","most","other","some","there","through","under","until","what","work","working","role","team","experience","years","skills","ability","strong","good","knowledge","understanding","using","based","including","required","preferred","must","plus","candidate","responsibilities","qualifications","looking","join","help","support","ensure","across","within","related","field","degree","bachelor","master"
+    ]);
+
+    const TECH_TERMS = new Set([
+      "excel","sql","python","javascript","html","css","tailwind","react","node","git","github","vercel","csv","xlsx","json","regex","etl","dashboard","dashboards","analytics","visualization","reporting","kpi","kpis","cleaning","parsing","automation","ai","llm","prompts","prompt","pytorch","yolo","opencv","pandas","numpy","powerbi","tableau","sheets","vlookup","xlookup","pivot","macros","api","rest","deployment","frontend","backend","testing","qa","annotation","labeling","data","dataset","datasets","classification","metrics","audit","validation"
+    ]);
+
+    function updateCounts() {
+      const jd = document.getElementById("jdInput").value.trim();
+      const res = document.getElementById("resInput").value.trim();
+      document.getElementById("jdWordCount").textContent = (jd ? jd.split(/\s+/).length : 0) + " words";
+      document.getElementById("resWordCount").textContent = (res ? res.split(/\s+/).length : 0) + " words";
+    }
+
+    function importResumeFile(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = evt => {
+        document.getElementById("resInput").value = evt.target.result;
+        updateCounts();
+      };
+      reader.readAsText(file);
+    }
+
+    function loadSamplePair() {
+      document.getElementById("jdInput").value = `Data Analyst & Reporting Associate (Remote)
+We are seeking a detail-oriented Data Analyst to clean unstructured text logs, build automated Excel and CSV reporting pipelines, and maintain KPI dashboards.
+Required Skills:
+- Advanced Microsoft Excel (Pivot Tables, XLOOKUP, data validation, deduplication)
+- CSV and JSON data parsing, regex extraction, and ETL cleanup
+- Python, SQL, and browser-based data visualization dashboards
+- Experience with GitHub, Vercel deployment, and AI workflow automation`;
+
+      document.getElementById("resInput").value = `Aspiring Data Analyst | Reporting & AI Automation Engineer
+Built and deployed client-side data parsing and analytics tools including DataLens Structurer and CrowdGuard GeoRisk Analytics on Vercel and GitHub.
+Technical Skills:
+- Microsoft Excel, CSV/XLSX data cleaning, deduplication, and automated reporting
+- HTML, CSS, Tailwind, JavaScript, Python, PyTorch, YOLO, and regex parsing
+- Built Syllabora AI notes generator and spatial risk classification dashboards`;
+      updateCounts();
+      analyzeMatch();
+    }
+
+    function clearFields() {
+      document.getElementById("jdInput").value = "";
+      document.getElementById("resInput").value = "";
+      updateCounts();
+      lastReport = [];
+      document.getElementById("scoreDisplay").textContent = "--%";
+      document.getElementById("scoreVerdict").textContent = "Awaiting scan";
+      document.getElementById("scoreBar").style.width = "0%";
+      document.getElementById("matchedCount").textContent = "0";
+      document.getElementById("missingCount").textContent = "0";
+      document.getElementById("missingPills").innerHTML = "Run a scan to identify missing skills and keywords.";
+      document.getElementById("matchedPills").innerHTML = "Matched keywords will appear here.";
+    }
+
+    function tokenize(text) {
+      return text
+        .toLowerCase()
+        .replace(/[^a-z0-9+#.-]+/g, " ")
+        .split(/\s+/)
+        .map(w => w.replace(/^[.-]+|[.-]+$/g, ""))
+        .filter(w => w.length >= 2 && !STOP_WORDS.has(w) && !/^\d+$/.test(w));
+    }
+
+    function analyzeMatch() {
+      const jdText = document.getElementById("jdInput").value.trim();
+      const resText = document.getElementById("resInput").value.trim();
+      if (!jdText || !resText) {
+        alert("Paste both a Job Description and Resume text first.");
+        return;
+      }
+
+      const techBoost = document.getElementById("optTechBoost").checked;
+      const jdTokens = tokenize(jdText);
+      const resSet = new Set(tokenize(resText));
+
+      const freqMap = new Map();
+      jdTokens.forEach(tok => {
+        freqMap.set(tok, (freqMap.get(tok) || 0) + 1);
+      });
+
+      const keywords = Array.from(freqMap.entries())
+        .map(([term, count]) => {
+          const isTech = TECH_TERMS.has(term);
+          const weight = (techBoost && isTech) ? count * 2 : count;
+          const matched = resSet.has(term);
+          return { term, count, isTech, weight, matched };
+        })
+        .sort((a, b) => b.weight - a.weight || a.term.localeCompare(b.term))
+        .slice(0, 45);
+
+      let totalWeight = 0;
+      let earnedWeight = 0;
+      const matchedList = [];
+      const missingList = [];
+
+      keywords.forEach(item => {
+        totalWeight += item.weight;
+        if (item.matched) {
+          earnedWeight += item.weight;
+          matchedList.push(item);
+        } else {
+          missingList.push(item);
+        }
+      });
+
+      const score = totalWeight > 0 ? Math.round((earnedWeight / totalWeight) * 100) : 0;
+      lastReport = keywords;
+
+      document.getElementById("scoreDisplay").textContent = score + "%";
+      document.getElementById("scoreBar").style.width = score + "%";
+      document.getElementById("matchedCount").textContent = matchedList.length;
+      document.getElementById("missingCount").textContent = missingList.length;
+
+      const verdictEl = document.getElementById("scoreVerdict");
+      const barEl = document.getElementById("scoreBar");
+      if (score >= 75) {
+        verdictEl.textContent = "Strong ATS Alignment";
+        verdictEl.className = "text-xs text-emerald-400 font-medium";
+        barEl.className = "h-full bg-emerald-500 transition-all duration-300";
+      } else if (score >= 50) {
+        verdictEl.textContent = "Moderate — Add Missing Terms";
+        verdictEl.className = "text-xs text-amber-400 font-medium";
+        barEl.className = "h-full bg-amber-500 transition-all duration-300";
+      } else {
+        verdictEl.textContent = "Low — Tailor Resume Keywords";
+        verdictEl.className = "text-xs text-rose-400 font-medium";
+        barEl.className = "h-full bg-rose-500 transition-all duration-300";
+      }
+
+      document.getElementById("missingPills").innerHTML = missingList.length
+        ? missingList.map(i => `<span class="px-2.5 py-1 rounded-md bg-rose-950/60 text-rose-300 border border-rose-800/70">${escapeHtml(i.term)}${i.isTech ? " ★" : ""}</span>`).join("")
+        : '<span class="text-emerald-400">Zero missing priority keywords!</span>';
+
+      document.getElementById("matchedPills").innerHTML = matchedList.length
+        ? matchedList.map(i => `<span class="px-2.5 py-1 rounded-md bg-emerald-950/60 text-emerald-300 border border-emerald-800/70">${escapeHtml(i.term)}</span>`).join("")
+        : '<span class="text-slate-500">No keyword matches found.</span>';
+    }
+
+    function escapeHtml(str) {
+      const div = document.createElement("div");
+      div.appendChild(document.createTextNode(String(str)));
+      return div.innerHTML;
+    }
+
+    function exportGapReport() {
+      if (!lastReport || lastReport.length === 0) {
+        alert("Run an ATS Keyword Scan first.");
+        return;
+      }
+      const rows = lastReport.map(r => ({
+        Keyword: r.term,
+        Status: r.matched ? "MATCHED" : "MISSING",
+        Priority_Type: r.isTech ? "Technical / Tool" : "General Role Term",
+        JD_Frequency: r.count,
+        Weight: r.weight
+      }));
+      const ws = XLSX.utils.json_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "ATS_Keyword_Gap");
+      XLSX.writeFile(wb, "ats_keyword_gap_report.xlsx");
+    }
+  </script>
+</body>
+</html>
